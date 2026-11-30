@@ -1,5 +1,9 @@
 # Changelog
 
+- 2026-11-29
+  - The download site moves to `https://freebsd-images.cybris.net`, served by CloudFront over HTTPS, so the page and the checksum it shows can no longer be altered in transit. The page links the files by path on that site, sets a Content Security Policy (CSP) that allows only its own inline script (by hash), its stylesheet, and requests to its own origin, and the README links the new address. Found internally from backlog item 111.
+  - Both publish workflows invalidate CloudFront's cached copies after an upload: the page workflow all paths, the image workflow `/artifacts/*`.
+  - A missing address shows a "Page not found" page (`web/html/error.html`, published with the rest of the page) with status 404, instead of the bucket's raw access-denied error. Found internally from backlog item 110.
 - 2026-11-26
   - The image installs its base system from packages (packaged base) out of FreeBSD's signed `FreeBSD-base` repository for the release, as FreeBSD's own VM images do, instead of extracting `base.txz` and `kernel.txz` and patching them with `freebsd-update`. It carries the same base sets as FreeBSD's VM images (`FreeBSD-set-base`, `-kernels`, `-lib32`, `-tests`, their `-dbg` sets, and `pkg`) and is patched with `pkg upgrade -r FreeBSD-base`; `freebsd-update` does not run on it. Found internally from backlog item 660.
   - The image keeps FreeBSD's own pkg configuration: the release's `/etc/pkg/FreeBSD.conf` (ports on `quarterly`) plus `FreeBSD-base: { enabled: yes }` in `/usr/local/etc/pkg/repos/FreeBSD.conf`, and leaves `/usr/local/etc/pkg.conf` as the copy of `pkg.conf.sample` that the pkg package installs. The packages the build adds (ca_root_nss, python3, qemu-guest-agent, cloud-init and firstboot-pkg-upgrade) come from `quarterly`, not `latest`.

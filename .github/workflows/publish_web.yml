@@ -48,3 +48,9 @@ jobs:
               run: |
                   aws s3 sync ./web/html "s3://${AWS_BUCKET}/" --no-progress --cache-control no-cache
                   aws s3 sync ./web/css "s3://${AWS_BUCKET}/css/" --no-progress --cache-control no-cache
+
+            - name: Invalidate the CloudFront cache
+              id: invalidate
+              env:
+                  CLOUDFRONT_DISTRIBUTION_ID: E2GYFK0ZVDALQB
+              run: aws cloudfront create-invalidation --distribution-id "${CLOUDFRONT_DISTRIBUTION_ID}" --paths '/*' --query Invalidation.Id --output text
