@@ -152,3 +152,9 @@ jobs:
                   aws s3 sync ./artifacts "s3://${AWS_BUCKET}/artifacts/" --exclude '*' --include '*.tar.gz' --content-type application/gzip --no-progress
                   aws s3 sync ./artifacts "s3://${AWS_BUCKET}/artifacts/" --exclude '*' --include '*.sigstore.json' --content-type application/json --cache-control no-cache --no-progress
                   aws s3 sync ./artifacts "s3://${AWS_BUCKET}/artifacts/" --exclude '*' --include 'SHA256SUMS' --content-type text/plain --cache-control no-cache --no-progress
+
+            - name: Invalidate the CloudFront cache
+              id: invalidate
+              env:
+                  CLOUDFRONT_DISTRIBUTION_ID: E2GYFK0ZVDALQB
+              run: aws cloudfront create-invalidation --distribution-id "${CLOUDFRONT_DISTRIBUTION_ID}" --paths '/artifacts/*' --query Invalidation.Id --output text
