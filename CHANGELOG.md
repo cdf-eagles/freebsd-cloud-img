@@ -1,5 +1,7 @@
 # Changelog
 
+- 2026-12-05
+  - The README's Licenses section names the repository's license, the licenses of the FreeBSD base system and the packages the images contain, and where their source is. Found internally from backlog item 712.
 - 2026-11-29
   - The download site moves to `https://freebsd-images.cybris.net`, served by CloudFront over HTTPS, so the page and the checksum it shows can no longer be altered in transit. The page links the files by path on that site, sets a Content Security Policy (CSP) that allows only its own inline script (by hash), its stylesheet, and requests to its own origin, and the README links the new address. Found internally from backlog item 111.
   - Both publish workflows invalidate CloudFront's cached copies after an upload: the page workflow all paths, the image workflow `/artifacts/*`.

@@ -71,3 +71,15 @@ The publish jobs hold no static AWS keys. Each one requests a GitHub OpenID Conn
 Repository Actions secrets: `AWS_ROLE_ARN` (`arn:aws:iam::<account id>:role/<role name>`), `AWS_REGION` and `AWS_BUCKET`.
 
 The role needs `s3:PutObject` and `s3:AbortMultipartUpload` on `arn:aws:s3:::<bucket>/*` and `s3:ListBucket` on `arn:aws:s3:::<bucket>`, granted by its own IAM policy; the bucket policy only allows public `s3:GetObject`.
+
+# Licenses
+
+The files in this repository are under the [BSD 3-Clause license](LICENSE); `scripts/build.sh` began from Virt-Lightning's build script, credited above.
+
+The published images contain software that keeps its own license: the FreeBSD base system (mostly BSD 2-Clause, with OpenZFS and DTrace under the Common Development and Distribution License (CDDL) 1.0 and some parts under other licenses) and the packages the build installs, with their dependencies, among them cloud-init (Apache 2.0 or GNU General Public License (GPL) 3.0, at the recipient's choice), qemu-guest-agent (GPL 2.0), Python (Python Software Foundation License 2.0), and ca_root_nss (Mozilla Public License 2.0). To list every package in a guest with its license:
+
+```shell
+pkg query '%n-%v %L'
+```
+
+The source of the base system is in FreeBSD's [src repository](https://cgit.freebsd.org/src/) on the release's branch (`releng/15.1`), and the source of each package is in the [ports repository](https://cgit.freebsd.org/ports/) on the quarterly branch the image installs from, whose port Makefiles name each upstream source archive.
