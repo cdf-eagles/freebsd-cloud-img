@@ -190,43 +190,61 @@ verify_image() {
 #          ports_top_git_hash annotation (the ports commit the package was built from), with "-"
 #          for an empty field. Base system packages (origin base/...) have no ports commit; their
 #          version names the FreeBSD release and patch level they were built from. Returns 1 if
-#          pkg fails or a package the build installs is missing.
+#          pkg or Python fails or a package the build installs is missing.
+#
+# The fields come from each package's raw manifest (pkg-info(8) --raw, JSON), read by the image's
+# own python3. The legacy multi-line `pkg query %L` of the image's pkg 2.9.2 printed an empty name
+# for one licence of each dual-licensed package, and a space-separated query line cannot carry a
+# licence name that holds spaces, such as "Apache-2.0 WITH LLVM-exception" (pull request run of
+# 2026-12-06).
 #
 write_package_list() {
     wroot=$1
     wout=$2
     wtmp=$(mktemp -d "${TMPDIR:-/tmp}/package-list.XXXXXX")
-    # pkg-query(8) prints one line per value of a multi-valued field (%L, %A).
-    if ! chroot "${wroot}" pkg query '%n %v %o %l' >"${wtmp}/fields" ||
-        ! chroot "${wroot}" pkg query '%n %L' >"${wtmp}/licences" ||
-        ! chroot "${wroot}" pkg query '%n %At %Av' >"${wtmp}/annotations"; then
-        rm -rf "${wtmp}"
-        echo "ERROR: pkg query failed in the image" >&2
+    cat <<'EOF_PACKAGE_LIST' >"${wroot}/tmp/package-list.py"
+import json
+import sys
+
+text = sys.stdin.read()
+decoder = json.JSONDecoder()
+rows = []
+pos = 0
+while True:
+    while pos < len(text) and text[pos].isspace():
+        pos += 1
+    if pos >= len(text):
+        break
+    manifest, pos = decoder.raw_decode(text, pos)
+    annotations = manifest.get("annotations") or {}
+    rows.append("\t".join([
+        manifest["name"],
+        manifest["version"],
+        manifest["origin"],
+        annotations.get("flavor") or "-",
+        manifest.get("licenselogic") or "single",
+        ",".join(manifest.get("licenses") or []) or "-",
+        annotations.get("ports_top_git_hash") or "-",
+    ]))
+for row in sorted(rows):
+    print(row)
+EOF_PACKAGE_LIST
+    if ! chroot "${wroot}" pkg info --all --raw --raw-format json-compact >"${wtmp}/manifests" ||
+        ! chroot "${wroot}" /usr/local/bin/python3 /tmp/package-list.py <"${wtmp}/manifests" >"${wtmp}/rows"; then
+        rm -rf "${wtmp}" "${wroot}/tmp/package-list.py"
+        echo "ERROR: unable to read the image's package manifests" >&2
         return 1
     fi
+    rm -f "${wroot}/tmp/package-list.py"
     {
         printf '# Packages in this image, %s\n' "${ISO_DATE}"
         printf '# name\tversion\torigin\tflavor\tlicence logic\tlicences\tports_top_git_hash\n'
-        awk '
-            FILENAME == ARGV[1] { lic[$1] = (lic[$1] == "" ? $2 : lic[$1] "," $2); next }
-            FILENAME == ARGV[2] {
-                if ($2 == "flavor") flavor[$1] = $3
-                else if ($2 == "ports_top_git_hash") hash[$1] = $3
-                next
-            }
-            {
-                # %l prints nothing for a single licence, "&" for AND, and "|" for OR.
-                logic = ($4 == "&" ? "and" : ($4 == "|" ? "or" : "single"))
-                printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", $1, $2, $3, \
-                    (flavor[$1] == "" ? "-" : flavor[$1]), logic, \
-                    (lic[$1] == "" ? "-" : lic[$1]), (hash[$1] == "" ? "-" : hash[$1])
-            }
-        ' "${wtmp}/licences" "${wtmp}/annotations" "${wtmp}/fields" | sort
+        cat "${wtmp}/rows"
     } >"${wout}"
     rm -rf "${wtmp}"
 
-    # The packages cloudify.sh installs must be listed, so a pkg query whose output format changed
-    # cannot leave an empty or partial list unnoticed.
+    # The packages cloudify.sh installs must be listed, so a manifest format that changed cannot
+    # leave an empty or partial list unnoticed.
     for wname in ca_root_nss python3 qemu-guest-agent firstboot-pkg-upgrade; do
         if ! cut -f 1 "${wout}" | grep -qx "${wname}"; then
             echo "ERROR: ${wname} is missing from ${wout}" >&2
