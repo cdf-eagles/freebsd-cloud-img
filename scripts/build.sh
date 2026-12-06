@@ -193,7 +193,8 @@ verify_image() {
 #          pkg or Python fails or a package the build installs is missing.
 #
 # The fields come from each package's raw manifest (pkg-info(8) --raw, JSON), read by the image's
-# own python3. The legacy multi-line `pkg query %L` of the image's pkg 2.9.2 printed an empty name
+# own python3. pkg 2.9.2 prints the manifests of --all as one JSON array (src/info.c); the reader
+# also takes manifests printed one after another. The legacy multi-line `pkg query %L` of the image's pkg 2.9.2 printed an empty name
 # for one licence of each dual-licensed package, and a space-separated query line cannot carry a
 # licence name that holds spaces, such as "Apache-2.0 WITH LLVM-exception" (pull request run of
 # 2026-12-06).
@@ -215,17 +216,18 @@ while True:
         pos += 1
     if pos >= len(text):
         break
-    manifest, pos = decoder.raw_decode(text, pos)
-    annotations = manifest.get("annotations") or {}
-    rows.append("\t".join([
-        manifest["name"],
-        manifest["version"],
-        manifest["origin"],
-        annotations.get("flavor") or "-",
-        manifest.get("licenselogic") or "single",
-        ",".join(manifest.get("licenses") or []) or "-",
-        annotations.get("ports_top_git_hash") or "-",
-    ]))
+    value, pos = decoder.raw_decode(text, pos)
+    for manifest in value if isinstance(value, list) else [value]:
+        annotations = manifest.get("annotations") or {}
+        rows.append("\t".join([
+            manifest["name"],
+            manifest["version"],
+            manifest["origin"],
+            annotations.get("flavor") or "-",
+            manifest.get("licenselogic") or "single",
+            ",".join(manifest.get("licenses") or []) or "-",
+            annotations.get("ports_top_git_hash") or "-",
+        ]))
 for row in sorted(rows):
     print(row)
 EOF_PACKAGE_LIST
