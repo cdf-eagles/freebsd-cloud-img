@@ -8,11 +8,13 @@ on:
         branches: ["main"]
         paths:
             - 'scripts/build.sh'
+            - 'scripts/collect-sources.sh'
             - '.github/workflows/generate_image.yml'
     push:
         branches: ["main"]
         paths:
             - 'scripts/build.sh'
+            - 'scripts/collect-sources.sh'
     schedule:
         - cron: '15 02 15 * *'  # once a month
     workflow_dispatch:
@@ -64,6 +66,8 @@ jobs:
                       fs="${{ matrix.fs }}"
                       echo "==================== BUILDING FOR ${fs} ===================="
                       sh ../scripts/build.sh -f ${fs};
+                      echo "> Package list of the ${fs} image"
+                      cat "packages-${fs}.txt"
                       for file in *-${fs}-*.raw; do
                           echo "> Compressing RAW file to .tar.gz"
                           tar cf - $file | gzip -1 > freebsd-${fs}.tar.gz
@@ -85,9 +89,55 @@ jobs:
                   compression-level: 0
                   retention-days: 1
 
+            - name: Keep the package list for the source collection
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+              id: keep_package_list
+              with:
+                  name: packages-${{ matrix.fs }}
+                  path: artifacts/packages-${{ matrix.fs }}.txt
+                  if-no-files-found: error
+                  retention-days: 1
+
+    # The source of every GPL or LGPL package in the images, as one archive published beside them
+    # (scripts/collect-sources.sh). It runs on pull requests too, so their runs prove it.
+    collect_sources:
+        name: Collect the GPL and LGPL sources
+        needs: build_image
+        runs-on: ubuntu-26.04
+        timeout-minutes: 20
+
+        steps:
+            - name: Checkout code
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+              id: checkout
+              with:
+                  persist-credentials: false
+
+            - name: Download the package lists
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+              id: fetch_package_lists
+              with:
+                  pattern: packages-*
+                  merge-multiple: true
+                  path: lists
+
+            - name: Collect the sources
+              id: collect
+              run: sh scripts/collect-sources.sh source lists/packages-zfs.txt lists/packages-ufs.txt
+
+            - name: Keep the sources for publishing
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+              id: keep_sources
+              with:
+                  name: source
+                  path: source/
+                  if-no-files-found: error
+                  compression-level: 0
+                  retention-days: 1
+
     publish_images:
         name: Publish images to AWS S3
-        needs: build_image
+        needs: [build_image, collect_sources]
         if: github.event_name != 'pull_request'
         runs-on: ubuntu-24.04
         timeout-minutes: 15
@@ -107,6 +157,13 @@ jobs:
                   pattern: image-*
                   merge-multiple: true
                   path: artifacts
+
+            - name: Download the sources
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+              id: fetch_sources
+              with:
+                  name: source
+                  path: source
 
             - name: Create the checksum file
               id: checksum
@@ -148,7 +205,10 @@ jobs:
               id: upload_to_s3
               env:
                   AWS_BUCKET: ${{ secrets.AWS_BUCKET }}
+              # The sources go first, so a published image is never without its source.
               run: |
+                  aws s3 sync ./source "s3://${AWS_BUCKET}/artifacts/source/" --exclude '*' --include '*.tar' --content-type application/x-tar --no-progress
+                  aws s3 sync ./source "s3://${AWS_BUCKET}/artifacts/source/" --exclude '*' --include '*.txt' --include 'SHA256SUMS' --content-type 'text/plain; charset=utf-8' --cache-control no-cache --no-progress
                   aws s3 sync ./artifacts "s3://${AWS_BUCKET}/artifacts/" --exclude '*' --include '*.tar.gz' --content-type application/gzip --no-progress
                   aws s3 sync ./artifacts "s3://${AWS_BUCKET}/artifacts/" --exclude '*' --include '*.sigstore.json' --content-type application/json --cache-control no-cache --no-progress
                   aws s3 sync ./artifacts "s3://${AWS_BUCKET}/artifacts/" --exclude '*' --include 'SHA256SUMS' --content-type text/plain --cache-control no-cache --no-progress

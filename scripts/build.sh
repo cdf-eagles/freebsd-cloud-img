@@ -1,23 +1,22 @@
 #!/bin/sh
 #
-# Original code from https://github.com/virt-lightning/freebsd-cloud-images
-#
-# Modified to support FreeBSD 15.0-RELEASE and forward. (UNOFFICIAL)
-#
-# This script will generate a RAW image file using a FreeBSD 15.x host to be used with bhyve or
-# other virtualization platforms that can work with cloud-init.
+# build.sh - build an UNOFFICIAL FreeBSD 15.x RAW disk image for bhyve and other virtualization
+# platforms that configure guests with cloud-init.
 #
 # The base system is installed from FreeBSD's packaged base (the FreeBSD-base repository), as
 # FreeBSD's own VM images are, and is patched afterwards with pkg, not freebsd-update.
 #
+# Besides the image, the build writes packages-<fs>.txt: every package the image holds, with its
+# licences and, for packages from the ports tree, the ports commit it was built from, which
+# scripts/collect-sources.sh reads to gather the source of the GPL and LGPL packages.
+#
 # Images currently only tested on bhyve on FreeBSD 15.1-RELEASE
 #
-# Written/Updated by Christopher Fernando
 # https://github.com/cdf-eagles/freebsd-cloud-img
 #
 
 MAJOR="2"
-MINOR="0"
+MINOR="1"
 PATCH="0"
 
 # for getopts
@@ -181,6 +180,67 @@ verify_image() {
     return 0
 }
 
+# write_package_list() - write every package the image holds, with its licences
+#
+# Inputs: $1 = mount point of the image root (devfs mounted, for pkg)
+#         $2 = output file
+#
+# Outputs: Writes two header lines and one tab-separated line per package, sorted: name, version,
+#          origin, flavor, licence logic (single, and, or), licences (comma separated), and the
+#          ports_top_git_hash annotation (the ports commit the package was built from), with "-"
+#          for an empty field. Base system packages (origin base/...) have no ports commit; their
+#          version names the FreeBSD release and patch level they were built from. Returns 1 if
+#          pkg fails or a package the build installs is missing.
+#
+write_package_list() {
+    wroot=$1
+    wout=$2
+    wtmp=$(mktemp -d "${TMPDIR:-/tmp}/package-list.XXXXXX")
+    # pkg-query(8) prints one line per value of a multi-valued field (%L, %A).
+    if ! chroot "${wroot}" pkg query '%n %v %o %l' >"${wtmp}/fields" ||
+        ! chroot "${wroot}" pkg query '%n %L' >"${wtmp}/licences" ||
+        ! chroot "${wroot}" pkg query '%n %At %Av' >"${wtmp}/annotations"; then
+        rm -rf "${wtmp}"
+        echo "ERROR: pkg query failed in the image" >&2
+        return 1
+    fi
+    {
+        printf '# Packages in this image, %s\n' "${ISO_DATE}"
+        printf '# name\tversion\torigin\tflavor\tlicence logic\tlicences\tports_top_git_hash\n'
+        awk '
+            FILENAME == ARGV[1] { lic[$1] = (lic[$1] == "" ? $2 : lic[$1] "," $2); next }
+            FILENAME == ARGV[2] {
+                if ($2 == "flavor") flavor[$1] = $3
+                else if ($2 == "ports_top_git_hash") hash[$1] = $3
+                next
+            }
+            {
+                # %l prints nothing for a single licence, "&" for AND, and "|" for OR.
+                logic = ($4 == "&" ? "and" : ($4 == "|" ? "or" : "single"))
+                printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", $1, $2, $3, \
+                    (flavor[$1] == "" ? "-" : flavor[$1]), logic, \
+                    (lic[$1] == "" ? "-" : lic[$1]), (hash[$1] == "" ? "-" : hash[$1])
+            }
+        ' "${wtmp}/licences" "${wtmp}/annotations" "${wtmp}/fields" | sort
+    } >"${wout}"
+    rm -rf "${wtmp}"
+
+    # The packages cloudify.sh installs must be listed, so a pkg query whose output format changed
+    # cannot leave an empty or partial list unnoticed.
+    for wname in ca_root_nss python3 qemu-guest-agent firstboot-pkg-upgrade; do
+        if ! cut -f 1 "${wout}" | grep -qx "${wname}"; then
+            echo "ERROR: ${wname} is missing from ${wout}" >&2
+            return 1
+        fi
+    done
+    if ! cut -f 1 "${wout}" | grep -q -- '-cloud-init$'; then
+        echo "ERROR: cloud-init is missing from ${wout}" >&2
+        return 1
+    fi
+    echo "${wout}: $(grep -vc '^#' "${wout}") packages"
+    return 0
+}
+
 # build() - main operations
 #
 # Inputs: $1 = FreeBSD release to download in MAJOR.MINOR format (e.g. 15.0)
@@ -220,6 +280,7 @@ build() {
     # image file options
     image_file="freebsd-${fbsd_release}-${root_fs}-${ISO_DATE}.raw"
     image_size="5g"  # the size of FreeBSD's own cloud-init image (release/tools/basic-cloudinit.conf, VMSIZE)
+    package_list="packages-${root_fs}.txt"
 
     # image root zpool name
     zfs_poolname="zfsroot"
@@ -230,53 +291,55 @@ build() {
     # cloud-init configuration direction within the image
     cloud_dir="${mnt_dir}/usr/local/etc/cloud"
 
-    if [ "${root_fs}" = "zfs" ]; then
-        echo ">>> Configuring for ZFS root"
-        gptboot="/boot/gptzfsboot"
-    else
-        echo ">>> Configuring for UFS root"
-        gptboot="/boot/gptboot"
-    fi
+    # Boot code for BIOS boot from GPT: gptzfsboot(8) for a ZFS root, gptboot(8) for UFS.
+    case "${root_fs}" in
+        zfs) gptboot="/boot/gptzfsboot" ;;
+        *) gptboot="/boot/gptboot" ;;
+    esac
+    echo ">>> Building an image with a ${root_fs} root"
 
     echo ">>> Creating sparse RAW image file of ${image_size}"
     rm -f "${image_file}"
     truncate -s "${image_size}" "${image_file}" || return 1
 
-    echo ">>> Creating memory device from ${image_file}"
+    echo ">>> Attaching ${image_file} as a vnode-backed memory disk (mdconfig(8))"
     md_dev=$(mdconfig -a -t vnode -f "${image_file}")
+    esp_part="/dev/${md_dev}p2"
+    root_part="/dev/${md_dev}p3"
 
-    echo ">>> Create GPT partitioning scheme"
-    gpart create -s gpt "${md_dev}"
+    # GPT layout by index (gpart(8)): 1 holds the BIOS boot code (1024 sectors of 512 bytes), 2 is
+    # the EFI system partition (128 MB), and 3 is the root file system on the rest of the disk,
+    # labelled rootfs for /dev/gpt/rootfs. The root must stay at index 3: the growpart setting
+    # below names vtbd0p3.
+    echo ">>> Writing the GPT partition table"
+    gpart create -s gpt "${md_dev}" || return 1
+    gpart add -i 1 -t freebsd-boot -s 1024 "${md_dev}" || return 1
+    gpart add -i 2 -t efi -s 128M "${md_dev}" || return 1
+    gpart add -i 3 -t "freebsd-${root_fs}" -l rootfs "${md_dev}" || return 1
+    gpart show "${md_dev}"
 
-    echo ">>>> Adding freebsd-boot partition (p1)"
-    gpart add -t freebsd-boot -s 1024 "${md_dev}"
+    echo ">>> Formatting the EFI system partition as FAT32 (newfs_msdos(8))"
+    newfs_msdos -F 32 -c 1 "${esp_part}" || return 1
 
-    echo ">>>> Adding EFI partition (p2)"
-    gpart add -t efi -s 128M "${md_dev}"
-
-    echo ">>>> Adding freebsd-${root_fs} partition (p3)"
-    gpart add -t freebsd-"${root_fs}" -l rootfs "${md_dev}"
-
-    echo ">>>> FAT32 format EFI partition"
-    newfs_msdos -F 32 -c 1 /dev/"${md_dev}"p2
-
-    if [ "${root_fs}" = "zfs" ]; then
-        echo ">>> Creating '${zfs_poolname}' ZPOOL"
-        zpool create -o altroot=/mnt                     "${zfs_poolname}" "${md_dev}"p3
-        zfs set compress=on                              "${zfs_poolname}"
-        zfs create -o mountpoint=none                    "${zfs_poolname}"/ROOT
-        zfs create -o mountpoint=/ -o canmount=noauto    "${zfs_poolname}"/ROOT/default
-
-        echo ">>> Mounting '${zfs_poolname}' ZPOOL on '${mnt_dir}'"
-        mount -t zfs "${zfs_poolname}"/ROOT/default "${mnt_dir}" || return 1
-        zpool set bootfs="${zfs_poolname}"/ROOT/default "${zfs_poolname}" || return 1
-    else
-        echo ">>> Creating UFS root"
-        newfs -U -L FreeBSD /dev/"${md_dev}"p3
-        tunefs -p /dev/"${md_dev}"p3
-        echo ">>> Mounting '/dev/${md_dev}p3' UFS on '${mnt_dir}'"
-        mount /dev/"${md_dev}"p3 "${mnt_dir}" || return 1
-    fi
+    case "${root_fs}" in
+        zfs)
+            # zpool(8): -R imports the new pool under an alternate root, so none of its datasets
+            # mounts over the build host. The datasets follow the boot environment layout that
+            # bectl(8) expects, <pool>/ROOT/<name>, with "default" as the one to boot.
+            echo ">>> Creating the '${zfs_poolname}' pool, compressed, under ${mnt_dir}"
+            zpool create -R "${mnt_dir}" -O compression=on "${zfs_poolname}" "${root_part}" || return 1
+            zfs create -o mountpoint=none "${zfs_poolname}/ROOT" || return 1
+            zfs create -o canmount=noauto -o mountpoint=/ "${zfs_poolname}/ROOT/default" || return 1
+            zpool set bootfs="${zfs_poolname}/ROOT/default" "${zfs_poolname}" || return 1
+            mount -t zfs "${zfs_poolname}/ROOT/default" "${mnt_dir}" || return 1
+            ;;
+        *)
+            # newfs(8): soft updates on (-U), volume label "FreeBSD" (-L).
+            echo ">>> Creating the UFS root file system and mounting it on ${mnt_dir}"
+            newfs -U -L FreeBSD "${root_part}" || return 1
+            mount "${root_part}" "${mnt_dir}" || return 1
+            ;;
+    esac
 
     echo ">>> Installing the FreeBSD ${fbsd_release} base system from the FreeBSD-base repository"
     mkdir -p "${mnt_dir}/usr/share/keys"
@@ -408,114 +471,114 @@ EOF_CLOUDIFY
 
     chmod +x "${mnt_dir}"/tmp/cloudify.sh
 
-    cp /etc/resolv.conf "${mnt_dir}"/etc/resolv.conf
-
-    mount -t devfs devfs "${mnt_dir}"/dev || return 1
-
-    echo ">>> Executing script to bootstrap cloud-init within image"
-    chroot "${mnt_dir}" /tmp/cloudify.sh
+    echo ">>> Running cloudify.sh inside the image, with the build host's resolver and a devfs"
+    install -m 644 /etc/resolv.conf "${mnt_dir}/etc/resolv.conf"
+    mount -t devfs devfs "${mnt_dir}/dev" || return 1
+    if ! chroot "${mnt_dir}" /tmp/cloudify.sh; then
+        umount -f "${mnt_dir}/dev"
+        return 1
+    fi
 
     if ! verify_image "${mnt_dir}" "${base_packages}"; then return 1; fi
 
-    echo ">>> Clean up custom script artifacts"
-    umount -f "${mnt_dir}"/dev
+    echo ">>> Writing the image's package list with licences (${package_list})"
+    if ! write_package_list "${mnt_dir}" "${package_list}"; then return 1; fi
 
-    rm -f "${mnt_dir}"/tmp/cloudify.sh
+    echo ">>> Removing the bootstrap script and the build host's resolver settings"
+    umount -f "${mnt_dir}/dev"
+    rm -f "${mnt_dir}/tmp/cloudify.sh"
+    # DHCP or cloud-init writes the resolver settings at first boot.
+    : >"${mnt_dir}/etc/resolv.conf"
 
-    # zero out resolv.conf within the image (dhcp/cloud-init/etc. to configure on first boot)
-    cp /dev/null "${mnt_dir}"/etc/resolv.conf
-
-    echo ">>> Create /etc/fstab for UFS (empty file for ZFS)"
+    echo ">>> Writing /etc/fstab"
     if [ "${root_fs}" = "ufs" ]; then
-        echo '/dev/gpt/rootfs   /       ufs     rw      1       1' >> "${mnt_dir}"/etc/fstab
+        # fstab(5) fields: device, mount point, type, options, dump frequency, fsck pass.
+        printf '%s\t%s\t%s\t%s\t%s\t%s\n' /dev/gpt/rootfs / ufs rw 1 1 >>"${mnt_dir}/etc/fstab"
     else
-        touch "${mnt_dir}"/etc/fstab
-        chown root:wheel "${mnt_dir}"/etc/fstab && chmod 644 "${mnt_dir}"/etc/fstab
+        # ZFS mounts its datasets itself, so the file exists but stays empty.
+        touch "${mnt_dir}/etc/fstab"
     fi
+    chown root:wheel "${mnt_dir}/etc/fstab"
+    chmod 644 "${mnt_dir}/etc/fstab"
 
-    echo ">>> Add /boot/loader.conf configuration"
-    cat <<EOF_LOADERCONF >>"${mnt_dir}"/boot/loader.conf
-boot_multicons="YES"
-boot_serial="YES"
-comconsole_speed="115200"
-autoboot_delay="-1"
+    echo ">>> Writing /boot/loader.conf (loader.conf(5))"
+    cat <<EOF_LOADERCONF >>"${mnt_dir}/boot/loader.conf"
+# Consoles: the first serial port at 115200 baud and the EFI console, both active.
 console="comconsole,efi"
+boot_serial="YES"
+boot_multicons="YES"
+comconsole_speed="115200"
+# Boot straight away, without the countdown or the boot menu.
+autoboot_delay="-1"
 beastie_disable="YES"
+# Host directories shared over virtio-9p.
 virtio_p9fs_load="YES"
+# Name disks by GPT label only, such as /dev/gpt/rootfs.
 kern.geom.label.disk_ident.enable="0"
 kern.geom.label.gpt.enable="1"
 kern.geom.label.gptid.enable="0"
 EOF_LOADERCONF
 
-    echo ">>> Enable serial console in /boot.config"
-    echo '-P' >> "${mnt_dir}"/boot.config
+    # boot.config(5): -P probes for a keyboard and uses the serial console when none is found.
+    printf '%s\n' -P >>"${mnt_dir}/boot.config"
 
-    echo ">>> Clean out target image /tmp directory"
-    rm -rf "${mnt_dir}"/tmp/*
+    echo ">>> Emptying the image's /tmp"
+    find "${mnt_dir}/tmp" -mindepth 1 -delete
 
-    echo ">>> Add /etc/rc.conf configuration"
-    cat <<EOF_RCCONF >>"${mnt_dir}"/etc/rc.conf
-clear_tmp_enable="YES"
+    echo ">>> Writing /etc/rc.conf (rc.conf(5))"
+    cat <<EOF_RCCONF >>"${mnt_dir}/etc/rc.conf"
+# Services
 sshd_enable="YES"
 sendmail_enable="NONE"
 cloudinit_enable="YES"
-ifconfig_DEFAULT="DHCP"
-synchronous_dhclient="NO"
 qemu_guest_agent_enable="YES"
 qemu_guest_agent_flags="-d -v -l /var/log/qemu-ga.log"
+# DHCP on every interface, without waiting for a lease during boot
+ifconfig_DEFAULT="DHCP"
+synchronous_dhclient="NO"
+# Empty /tmp at each boot
+clear_tmp_enable="YES"
+# Base-system updates at the first boot (firstboot-pkg-upgrade)
 firstboot_pkg_upgrade_enable="YES"
 firstboot_pkg_upgrade_repos="FreeBSD-base"
 EOF_RCCONF
 
-    # ensure ZFS boot configuration is enabled and the filesystem is grown to specified disk size
     if [ "${root_fs}" = "zfs" ]; then
-        echo ">>> Add ZFS loading to /boot/loader.conf and /etc/rc.conf"
-        cat <<EOF_ZFSLOADER >>"${mnt_dir}"/boot/loader.conf
+        echo ">>> Booting from ZFS, and growing partition 3 and the pool at the first boot"
+        cat <<EOF_ZFSLOADER >>"${mnt_dir}/boot/loader.conf"
+# Root on ZFS
 zfs_load="YES"
 vfs.root.mountfrom="zfs:${zfs_poolname}/ROOT/default"
 EOF_ZFSLOADER
+        printf '%s\n' 'zfs_enable="YES"' >>"${mnt_dir}/etc/rc.conf"
 
-        echo 'zfs_enable="YES"' >>"${mnt_dir}"/etc/rc.conf
-
-        # make sure the directory exists before creating cloud.cfg
-        if [ ! -e $cloud_dir ]; then
-            echo ">>> Creading ${cloud_dir} configuration directory"
-            mkdir -p "${cloud_dir}"
-        fi
-
-        cat <<EOF_ZFSGROW >>"${cloud_dir}"/cloud.cfg
+        # cloud-init's growpart module grows the root partition, and the pool on it, to fill the
+        # disk the image is deployed on. Files in cloud.cfg.d add to cloud.cfg.
+        mkdir -p "${cloud_dir}/cloud.cfg.d"
+        cat <<EOF_GROWPART >"${cloud_dir}/cloud.cfg.d/50-growpart.cfg"
 growpart:
-   mode: auto
-   devices:
-      - /dev/vtbd0p3
-      - /
-EOF_ZFSGROW
-    fi # end ZFS autoresize configuration
-
-    echo "===>>> IMAGE /etc/rc.conf <<<==="
-    echo "***"
-    cat "${mnt_dir}"/etc/rc.conf
-    echo "***"
-    echo "===>>> IMAGE /boot/loader.conf <<<==="
-    echo "***"
-    cat "${mnt_dir}"/boot/loader.conf
-    echo "***"
-
-    if [ "${root_fs}" = "zfs" ]; then
-        echo ">>> Exporting ${zfs_poolname} ZPOOL"
-        if [ "$DEBUG" -eq "1" ]; then
-            ls "${mnt_dir}"
-            ls "${mnt_dir}"/sbin
-            ls "${mnt_dir}"/sbin/init
-        fi
-        zpool export "${zfs_poolname}"
-    else
-        echo ">>> Unmounting UFS root"
-        umount /dev/"${md_dev}"p3
+  mode: auto
+  devices: [/dev/vtbd0p3, /]
+EOF_GROWPART
     fi
 
-    echo ">>> Cleaning up memory disk"
-    mdconfig -du "${md_dev}"
+    for conf in /etc/rc.conf /boot/loader.conf; do
+        echo "===>>> IMAGE ${conf} <<<==="
+        cat "${mnt_dir}${conf}"
+    done
+
+    if [ ! -x "${mnt_dir}/sbin/init" ]; then
+        echo "ERROR: the image has no executable /sbin/init" >&2
+        return 1
+    fi
+
+    echo ">>> Closing the image"
+    if [ "${root_fs}" = "zfs" ]; then
+        zpool export "${zfs_poolname}" || return 1
+    else
+        umount "${mnt_dir}" || return 1
+    fi
+    mdconfig -d -u "${md_dev}" || return 1
 
     echo ">>> Generating image file data..."
     hash=$(sha256sum "$image_file")
