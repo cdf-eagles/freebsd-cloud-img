@@ -8,7 +8,6 @@
         <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
         <meta name="theme-color" content="#F5F3D7" media="(prefers-color-scheme: light)">
         <title>FreeBSD Cloud Images</title>
-        <meta name="author" content="Christopher Fernando">
         <meta name="description" content="Unofficial cloud-init enabled FreeBSD images for bhyve, with SHA-256 checksums and signed build attestations.">
         <meta property="og:type" content="website">
         <meta property="og:title" content="FreeBSD Cloud Images">
@@ -82,6 +81,11 @@
                         <button type="button" class="copy" hidden>Copy</button>
                     </div>
                 </details>
+            </section>
+            <section aria-labelledby="licenses-title">
+                <h2 id="licenses-title">Licenses</h2>
+                <p>The images contain the FreeBSD base system and packages from the FreeBSD ports tree, each under its own license. Each image's package list names every package with its licenses: <a href="/artifacts/source/packages-zfs.txt">ZFS image</a>, <a href="/artifacts/source/packages-ufs.txt">UFS image</a>.</p>
+                <p>The source of every GPL or LGPL package in the images, as the ports tree builds it, is in <a href="/artifacts/source/freebsd-image-source.tar">freebsd-image-source.tar</a> (about 175 MB; <a href="/artifacts/source/SHA256SUMS">SHA256SUMS</a>). The source of the base system is in FreeBSD's <a href="https://cgit.freebsd.org/src/">src repository</a>.</p>
             </section>
         </main>
         <footer>

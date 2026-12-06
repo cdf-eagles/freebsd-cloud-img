@@ -7,7 +7,7 @@
 # FreeBSD Cloud-Image (bhyve)
 This is a script/repository for generating an UNOFFICIAL FreeBSD cloud-init enabled image for use with bhyve. These images may also work with OpenStack and/or NoCloud environments.
 
-Original code was taken from [Virt-Lightning](https://github.com/virt-lightning/freebsd-cloud-images).
+The first version of `scripts/build.sh` began from [Virt-Lightning's build script](https://github.com/virt-lightning/freebsd-cloud-images), which carries no license. The lines that still matched it were rewritten from FreeBSD's manual pages on 2026-12-05, so the script no longer contains its code.
 
 # Usage
 ```
@@ -20,6 +20,8 @@ Usage: build.sh [-d] [-v] [-r <FreeBSD Release>] [-f <root fstype>]
 ```
 
 A build stops with an explanatory error when [endoflife.date](https://endoflife.date/freebsd) reports that the selected release has passed its end-of-life date; if that lookup fails, the build prints a warning and continues. Pick a [supported release](https://www.freebsd.org/security/#sup) and, for the monthly workflow, update the `RELEASE` default in `scripts/build.sh` and the `release` of the build VM in `.github/workflows/generate_image.yml`.
+
+Besides the image, the build writes `packages-<fs>.txt` in the current directory: every package the image holds, base system included, with its version, origin, flavor, and licenses, and for each package from the ports tree the ports commit it was built from (its `ports_top_git_hash` annotation).
 
 The build must run on FreeBSD of the same major release as the image, because it copies the build host's `/usr/share/keys` into the image to verify the base system packages, as FreeBSD's packaged-base installer does.
 
@@ -48,6 +50,7 @@ Images are generated on the 15th of every month via GitHub Actions. They can be 
 * [SHA256SUMS](https://freebsd-images.cybris.net/artifacts/SHA256SUMS)
 * [ZFS attestation](https://freebsd-images.cybris.net/artifacts/freebsd-zfs.tar.gz.sigstore.json)
 * [UFS attestation](https://freebsd-images.cybris.net/artifacts/freebsd-ufs.tar.gz.sigstore.json)
+* [GPL and LGPL sources](https://freebsd-images.cybris.net/artifacts/source/freebsd-image-source.tar), with the [ZFS](https://freebsd-images.cybris.net/artifacts/source/packages-zfs.txt) and [UFS](https://freebsd-images.cybris.net/artifacts/source/packages-ufs.txt) package lists and their [SHA256SUMS](https://freebsd-images.cybris.net/artifacts/source/SHA256SUMS) (see [Licenses](#licenses))
 
 Verify a download with `sha256sum -c --ignore-missing SHA256SUMS` (GNU coreutils) or compare the output of `sha256 <file>` on FreeBSD with the entry in `SHA256SUMS`. The web page shows the checksum next to each download.
 
@@ -64,7 +67,7 @@ The `Snyk` job tests the Python tools pinned in `ci/requirements.txt` and fails 
 Gates before committing: `shellcheck scripts/*.sh`, `sh scripts/check_cloudify.sh`, `yamllint --strict .`, and `pre-commit run --all-files`. Run `pre-commit install` once per clone: it also installs a push hook that runs gitleaks over the commits being pushed, which needs `gitleaks` on the path.
 
 # Publishing
-A pull request that changes `scripts/build.sh` or `.github/workflows/generate_image.yml` builds both images without publishing them. A push to `main` that changes `scripts/build.sh`, the monthly schedule and a manual run build and publish the images, their attestation bundles and `SHA256SUMS` to the `artifacts/` prefix of the bucket, after attesting the images (the publish job alone has `id-token: write` and `attestations: write`). `publish_web.yml` publishes `web/` to the bucket root on a push to `main` that changes it, which includes a merged pull request, and on a manual run.
+A pull request that changes `scripts/build.sh`, `scripts/collect-sources.sh`, or `.github/workflows/generate_image.yml` builds both images and collects their sources without publishing them. A push to `main` that changes either script, the monthly schedule and a manual run build and publish the images, their attestation bundles and `SHA256SUMS` to the `artifacts/` prefix of the bucket, and the sources archive, package lists, and their `SHA256SUMS` to `artifacts/source/` before the images, after attesting the images (the publish job alone has `id-token: write` and `attestations: write`). `publish_web.yml` publishes `web/` to the bucket root on a push to `main` that changes it, which includes a merged pull request, and on a manual run.
 
 The publish jobs hold no static AWS keys. Each one requests a GitHub OpenID Connect (OIDC) token (`id-token: write` on that job only) and assumes an IAM role with `aws-actions/configure-aws-credentials`. The role trusts the GitHub OIDC provider for this repository's `main` branch only, so a pull request or a manual run from another branch cannot publish; its subject condition lists both `repo:cdf-eagles/freebsd-cloud-img:ref:refs/heads/main` and the immutable form with the owner and repository IDs.
 
@@ -74,7 +77,7 @@ The role needs `s3:PutObject` and `s3:AbortMultipartUpload` on `arn:aws:s3:::<bu
 
 # Licenses
 
-The files in this repository are under the [BSD 3-Clause license](LICENSE); `scripts/build.sh` began from Virt-Lightning's build script, credited above.
+The files in this repository are under the [BSD 3-Clause license](LICENSE).
 
 The published images contain software that keeps its own license: the FreeBSD base system (mostly BSD 2-Clause, with OpenZFS and DTrace under the Common Development and Distribution License (CDDL) 1.0 and some parts under other licenses) and the packages the build installs, with their dependencies, among them cloud-init (Apache 2.0 or GNU General Public License (GPL) 3.0, at the recipient's choice), qemu-guest-agent (GPL 2.0), Python (Python Software Foundation License 2.0), and ca_root_nss (Mozilla Public License 2.0). To list every package in a guest with its license:
 
@@ -82,4 +85,6 @@ The published images contain software that keeps its own license: the FreeBSD ba
 pkg query '%n-%v %L'
 ```
 
-The source of the base system is in FreeBSD's [src repository](https://cgit.freebsd.org/src/) on the release's branch (`releng/15.1`), and the source of each package is in the [ports repository](https://cgit.freebsd.org/ports/) on the quarterly branch the image installs from, whose port Makefiles name each upstream source archive.
+Each image build publishes its package list with every package's licenses ([ZFS](https://freebsd-images.cybris.net/artifacts/source/packages-zfs.txt), [UFS](https://freebsd-images.cybris.net/artifacts/source/packages-ufs.txt)) and, in [freebsd-image-source.tar](https://freebsd-images.cybris.net/artifacts/source/freebsd-image-source.tar) beside the images, the source of every package under a GPL or LGPL license, dual-licensed ones included. For a package from the ports tree that is the upstream source archives and patches, the port directories, and the ports framework from the ports commit the package was built from; for a base system package under the GPL (GNU diff3) it is the directories of FreeBSD's src repository it is built from, at the release tag its version names (such as `release/15.1.0-p3`). `scripts/collect-sources.sh` gathers them, and stops the build's publishing when a GPL base package has no known src directories; `SOURCES.txt` in the archive lists which files belong to which package. The archive is replaced at each build, with the images. FreeBSD's distfile cache serves the archives over plain HTTP only, so the script checks each one against the SHA-256 and size in the port's `distinfo`, which it reads from the ports repository over HTTPS.
+
+The source of the base system is in FreeBSD's [src repository](https://cgit.freebsd.org/src/) on the release's branch (`releng/15.1`), and the source of every package is in the [ports repository](https://cgit.freebsd.org/ports/) on the quarterly branch the image installs from, whose port Makefiles name each upstream source archive.
