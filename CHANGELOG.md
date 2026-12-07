@@ -1,5 +1,7 @@
 # Changelog
 
+- 2026-12-06
+  - Continuous integration (CI) pins the Snyk command-line tool 1.1309.1 (by version and checksum) in place of 1.1308.4, the newest releases the CI runners can install. Found internally from backlog item 637.
 - 2026-12-05
   - Each image build writes `packages-<fs>.txt`, every package the image holds with its licenses and, for ports packages, the ports commit it was built from, and a new job, `scripts/collect-sources.sh`, gathers the source of every GPL or LGPL package in the images into `freebsd-image-source.tar`: for ports packages the upstream source archives, patches, port directories, and the ports framework of that commit; for the base system's GNU diff3 (GPL 2.0 or later) its src directories at the release tag of its version. Both are published under `artifacts/source/` with their own `SHA256SUMS`, before the images, and replaced at each build; the download page and the README link them. Found internally from backlog item 713.
   - The lines of `scripts/build.sh` that still matched Virt-Lightning's unlicensed build script are rewritten from FreeBSD's manual pages, with the same partition layout, file systems, and settings, and its header no longer credits that script or names a person. The growpart setting moves from the end of `cloud.cfg` to `cloud.cfg.d/50-growpart.cfg`, the image's `loader.conf` and `rc.conf` gain comments, and the build fails if the image has no `/sbin/init`. `scripts/build.sh` is version 2.1.0. Found internally from backlog item 713.
