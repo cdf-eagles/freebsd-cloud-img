@@ -1,0 +1,47 @@
+# Contributing
+
+The images follow FreeBSD's defaults: propose a change only when a cloud image
+needs it, not for one site.
+
+## Checks
+
+Install the tools in `ci/requirements.txt` with `pip`, in a virtual environment
+outside the clone, then run:
+
+```sh
+shellcheck scripts/*.sh
+sh scripts/check_cloudify.sh
+yamllint --strict .
+pre-commit run --all-files
+```
+
+`pre-commit install` adds a push hook that refuses commits holding a secret.
+
+A pull request that changes the image build also
+[builds both images](docs/publishing.md#workflows).
+
+## Continuous integration
+
+Jobs of the continuous integration (CI) workflow, `.github/workflows/ci.yml`,
+which runs on pull requests, on pushes to `main`, weekly, and on demand:
+
+| Job | Does |
+| --- | --- |
+| CI | gitleaks over the checked-out commit's history, then the checks above |
+| Snyk | Fails on a high or critical issue in `ci/requirements.txt`, a scan error, or a missing `SNYK_TOKEN` |
+| Tool drift | Weekly; opens an issue when Python, gitleaks, or the Snyk command-line tool is behind its latest release |
+
+### Tool versions
+
+| Tools | Pinned in | Updated by |
+| --- | --- | --- |
+| Python tools | `ci/requirements.txt` | Dependabot |
+| Hooks, among them actionlint and the schema checks | `.pre-commit-config.yaml` | Dependabot |
+| Actions, by commit | `.github/workflows/` | Dependabot |
+| Python, and gitleaks and the Snyk command-line tool with checksums | `.github/workflows/ci.yml` | Hand |
+
+### Secrets
+
+`SNYK_TOKEN` must be both an Actions and a Dependabot secret, because
+Dependabot's pull requests cannot read Actions secrets.
+[Publishing](docs/publishing.md#settings) lists the others.

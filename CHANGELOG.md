@@ -1,5 +1,8 @@
 # Changelog
 
+- 2026-12-23
+  - The README is shortened to what a user needs to download, verify, or build an image. `docs/image.md` now describes the image, `docs/publishing.md` the publish workflows and their permissions, and `CONTRIBUTING.md` the checks and pins. Found internally from backlog item 847.
+  - The README shows a license badge, and no longer the fixed "main: stable" one. Found internally from backlog item 847.
 - 2026-12-06
   - Continuous integration (CI) pins the Snyk command-line tool 1.1309.1 (by version and checksum) in place of 1.1308.4, the newest releases the CI runners can install. Found internally from backlog item 637.
 - 2026-12-05
