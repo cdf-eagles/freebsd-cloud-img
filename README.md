@@ -47,12 +47,12 @@ Without `--bundle`, `gh` fetches the attestation from GitHub.
 Build as root on amd64 FreeBSD of the same major release as the image. The build mounts the image on `/mnt`.
 
 ```sh
-sudo sh scripts/build.sh -r 15.1 -f zfs
+sudo sh scripts/build.sh -r 15.2 -f zfs
 ```
 
 | Option | Variable | Default | Meaning |
 | --- | --- | --- | --- |
-| `-r` | `RELEASE` | `15.1` | FreeBSD release; the build stops if it is past its [end of life](https://www.freebsd.org/security/#sup) |
+| `-r` | `RELEASE` | `15.2` | FreeBSD release; the build stops if it is past its [end of life](https://www.freebsd.org/security/#sup) |
 | `-f` | `ROOT_FS` | `zfs` | Root file system, `zfs` or `ufs` |
 | `-d` | `DEBUG` | `0` | Debug output, **and a root password in the image**, which the build prints |
 | `-v`, `-h` | | | Print the version, or the usage |
@@ -81,5 +81,5 @@ pkg query '%n-%v %L'
 Sources:
 
 - Every package under the GPL or GNU Lesser General Public License (LGPL), dual-licensed ones included: [freebsd-image-source.tar](https://freebsd-images.cybris.net/artifacts/source/freebsd-image-source.tar) ([SHA256SUMS](https://freebsd-images.cybris.net/artifacts/source/SHA256SUMS)), replaced with the images at each build. Its `SOURCES.txt` maps files to packages.
-- The base system: FreeBSD's [src repository](https://cgit.freebsd.org/src/), on the release's branch (`releng/15.1`); the archive above holds GNU diff3's source at its release tag, such as `release/15.1.0-p3`
+- The base system: FreeBSD's [src repository](https://cgit.freebsd.org/src/), on the release's branch (`releng/15.2`); the archive above holds GNU diff3's source at its release tag, such as `release/15.2.0`
 - Every other package: the [ports repository](https://cgit.freebsd.org/ports/), on the quarterly branch the image installs from; each port's Makefile names its upstream source archives

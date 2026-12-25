@@ -27,6 +27,8 @@ FreeBSD source tree) wherever it does not need to differ.
   Extensible Firmware Interface (EFI) console.
 - The root account is locked, except in a debug build.
 - `/etc/rc.conf` enables the image's services.
+- `/etc/resolv.conf` holds only the first line that `resolvconf` writes, so that
+  `resolvconf` accepts the file after cloud-init has rewritten it.
 
 ## Package list
 
