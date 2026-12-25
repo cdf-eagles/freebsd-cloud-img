@@ -21,9 +21,10 @@ cache.
 Pick a [supported release](https://www.freebsd.org/security/#sup) and update
 both:
 
-- the `RELEASE` default in `scripts/build.sh`, and its usage text
+- `DEFAULT_RELEASE` in `scripts/build.sh`
 - the `release` of the build virtual machine in
-  `.github/workflows/generate_image.yml`
+  `.github/workflows/generate_image.yml`, which the pinned
+  `vmactions/freebsd-vm` version must offer
 
 A build stops when [endoflife.date](https://endoflife.date/freebsd) reports the
 release past its end of life. If that lookup fails, it prints a warning and
