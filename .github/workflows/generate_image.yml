@@ -30,7 +30,7 @@ concurrency:
 jobs:
     build_image:
         name: Build ${{ matrix.fs }} image
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-26.04
         timeout-minutes: 30
         strategy:
             matrix:
@@ -139,7 +139,7 @@ jobs:
         name: Publish images to AWS S3
         needs: [build_image, collect_sources]
         if: github.event_name != 'pull_request'
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-26.04
         timeout-minutes: 15
         permissions:
             contents: read

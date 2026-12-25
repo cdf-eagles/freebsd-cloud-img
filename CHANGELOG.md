@@ -1,5 +1,8 @@
 # Changelog
 
+- 2026-12-25
+  - The jobs still on Ubuntu 24.04 move to GitHub's Ubuntu 26.04 image, and the Tool drift call to v1.1.3, which runs there too. Found internally from backlog item 664.
+  - Continuous integration (CI) installs no Python package released less than seven days ago, dependencies and those of pre-commit's Python hooks included, so a compromised release has a week to be found before CI runs it. `CONTRIBUTING.md` says how to merge a security update sooner. Found internally from backlog item 861.
 - 2026-12-23
   - The README is shortened to what a user needs to download, verify, or build an image. `docs/image.md` now describes the image, `docs/publishing.md` the publish workflows and their permissions, and `CONTRIBUTING.md` the checks and pins. Found internally from backlog item 847.
   - The README shows a license badge, and no longer the fixed "main: stable" one. Found internally from backlog item 847.
