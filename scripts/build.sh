@@ -17,7 +17,7 @@
 
 MAJOR="2"
 MINOR="2"
-PATCH="0"
+PATCH="1"
 
 # for getopts
 cmdopts="dvhr:f:"
@@ -563,7 +563,6 @@ EOF_RCCONF
         cat <<EOF_ZFSLOADER >>"${mnt_dir}/boot/loader.conf"
 # Root on ZFS
 zfs_load="YES"
-vfs.root.mountfrom="zfs:${zfs_poolname}/ROOT/default"
 EOF_ZFSLOADER
         printf '%s\n' 'zfs_enable="YES"' >>"${mnt_dir}/etc/rc.conf"
 
