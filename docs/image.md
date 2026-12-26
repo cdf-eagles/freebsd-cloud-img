@@ -18,6 +18,8 @@ FreeBSD source tree) wherever it does not need to differ.
 - **First boot**: `firstboot-pkg-upgrade` installs the base system's updates and
   reboots when it installed any.
 - **Disk**: 5 GB. ZFS images grow to the disk they are given.
+- **Boot environments**: a ZFS guest starts the one that `bectl activate` names,
+  both its kernel and its root file system.
 
 ## Different from FreeBSD's
 
@@ -35,3 +37,26 @@ FreeBSD source tree) wherever it does not need to differ.
 The build writes `packages-<fs>.txt`: every package in the image, base system
 included, with its version, origin, flavor, and licenses, and for ports packages
 the ports commit it was built from (`ports_top_git_hash`).
+
+## Repair a guest from an earlier ZFS image
+
+ZFS images built before 2026-12-26 set `vfs.root.mountfrom` in
+`/boot/loader.conf`. With that line, a guest starts the kernel of the boot
+environment that `bectl activate` names, but keeps `zfsroot/ROOT/default` as its
+root file system.
+
+Each boot environment has its own copy of the file. Remove the line from the
+running one:
+
+```sh
+sudo sed -i '' '/^vfs\.root\.mountfrom=/d' /boot/loader.conf
+```
+
+Then remove it from every other one that `bectl list` shows, before activating
+it:
+
+```sh
+sudo bectl mount <name> /mnt
+sudo sed -i '' '/^vfs\.root\.mountfrom=/d' /mnt/boot/loader.conf
+sudo bectl unmount <name>
+```
