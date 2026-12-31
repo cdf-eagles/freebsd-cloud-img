@@ -36,7 +36,7 @@ which runs on pull requests, on pushes to `main`, weekly, and on demand:
 | Tools | Pinned in | Updated by |
 | --- | --- | --- |
 | Python tools | `ci/requirements.txt` | Dependabot |
-| Hooks, among them actionlint and the schema checks | `.pre-commit-config.yaml` | Dependabot |
+| Hooks, among them arbitre and the schema checks | `.pre-commit-config.yaml` | Dependabot |
 | Actions, by commit | `.github/workflows/` | Dependabot |
 | Python, and gitleaks and the Snyk command-line tool with checksums | `.github/workflows/ci.yml` | Hand |
 
