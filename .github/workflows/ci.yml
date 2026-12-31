@@ -101,7 +101,7 @@ jobs:
                   yamllint --version
                   yamllint --strict .
 
-            # shellcheck runs above and yamllint covers check-yaml; actionlint
+            # shellcheck runs above and yamllint covers check-yaml; arbitre
             # skips run: blocks silently when shellcheck is missing.
             - name: pre-commit hooks
               id: pre_commit
@@ -112,6 +112,10 @@ jobs:
                   set -euo pipefail
                   command -v shellcheck
                   pre-commit --version
+                  # Until 2027-01-03 the seven-day wait would refuse arbitre 3.2.0.
+                  if [ "$(date -u +%Y%m%d)" -lt 20270103 ]; then
+                    export PIP_UPLOADED_PRIOR_TO=2026-12-27T00:00:00Z
+                  fi
                   pre-commit run --all-files --show-diff-on-failure
 
     snyk:
