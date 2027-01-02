@@ -17,7 +17,7 @@
 
 MAJOR="2"
 MINOR="2"
-PATCH="1"
+PATCH="2"
 
 # for getopts
 cmdopts="dvhr:f:"
@@ -86,15 +86,19 @@ fi
 check_eol() {
     eol_url="https://endoflife.date/api/v1/products/freebsd/releases/$1"
     eol_json=$(fetch -q -o - "${eol_url}" 2>/dev/null) || eol_json=""
-    if printf '%s' "${eol_json}" | grep -Eq '"isEol"[[:space:]]*:[[:space:]]*true'; then
+    eol_json=$(printf '%s' "${eol_json}" | tr -d '[:space:]')
+    case "${eol_json}" in
+    *'"isEol":true'*)
         echo "ERROR: FreeBSD $1-RELEASE has passed its end-of-life date (${eol_url})." >&2
         echo "ERROR: Build a supported release (https://www.freebsd.org/security/#sup): change DEFAULT_RELEASE in" >&2
         echo "ERROR: scripts/build.sh (or pass -r) and the release of the build VM in .github/workflows/generate_image.yml." >&2
         return 1
-    fi
-    if ! printf '%s' "${eol_json}" | grep -Eq '"isEol"[[:space:]]*:[[:space:]]*false'; then
+        ;;
+    *'"isEol":false'*) ;;
+    *)
         echo "WARNING: could not read the end-of-life status of FreeBSD $1 from ${eol_url}; continuing." >&2
-    fi
+        ;;
+    esac
     return 0
 }
 
@@ -248,13 +252,14 @@ EOF_PACKAGE_LIST
 
     # The packages cloudify.sh installs must be listed, so a manifest format that changed cannot
     # leave an empty or partial list unnoticed.
+    wtab=$(printf '\t')
     for wname in ca_root_nss python3 qemu-guest-agent firstboot-pkg-upgrade; do
-        if ! cut -f 1 "${wout}" | grep -qx "${wname}"; then
+        if ! grep -q "^${wname}${wtab}" "${wout}"; then
             echo "ERROR: ${wname} is missing from ${wout}" >&2
             return 1
         fi
     done
-    if ! cut -f 1 "${wout}" | grep -q -- '-cloud-init$'; then
+    if ! grep -q "^[^${wtab}]*-cloud-init${wtab}" "${wout}"; then
         echo "ERROR: cloud-init is missing from ${wout}" >&2
         return 1
     fi
