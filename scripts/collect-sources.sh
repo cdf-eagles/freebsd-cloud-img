@@ -213,7 +213,7 @@ while IFS="$(printf '\t')" read -r commit origin name version licences; do
     # Directories whose Makefiles the port includes with "${.CURDIR}/..." belong to its build.
     echo "${origin}" >"${work}/pdirs"
     echo "${origin}/Makefile" >"${work}/makefiles"
-    sed -n 's|^\.include[[:space:]]*"\${\.CURDIR}/\([^"]*\)".*|\1|p' "${work}/Makefile" >"${work}/includes"
+    sed -n 's|^\.include[[:space:]]*"[$]{\.CURDIR}/\([^"]*\)".*|\1|p' "${work}/Makefile" >"${work}/includes"
     while read -r inc; do
         inc_path=$(normalize_path "${origin}/${inc}") || fail "${origin} includes ${inc}, outside the ports tree"
         echo "${inc_path%/*}" >>"${work}/pdirs"
@@ -227,12 +227,12 @@ while IFS="$(printf '\t')" read -r commit origin name version licences; do
     else
         while read -r mk; do
             port_file "${commit}" "${mk}" >"${work}/mk" || fail "${mk} is not in ports commit ${commit}"
-            target=$(sed -n 's|^DISTINFO_FILE[?:]*=[[:space:]]*\${\.CURDIR}/\([^[:space:]]*\).*|\1|p' "${work}/mk" | head -n 1)
+            target=$(sed -n 's|^DISTINFO_FILE[?:]*=[[:space:]]*[$]{\.CURDIR}/\([^[:space:]]*\).*|\1|p' "${work}/mk" | head -n 1)
             if [ -n "${target}" ]; then
                 distinfo=$(normalize_path "${origin}/${target}") || fail "${mk}: DISTINFO_FILE leaves the ports tree"
                 break
             fi
-            target=$(sed -n 's|^MASTERDIR[?:]*=[[:space:]]*\${\.CURDIR}/\([^[:space:]]*\).*|\1|p' "${work}/mk" | head -n 1)
+            target=$(sed -n 's|^MASTERDIR[?:]*=[[:space:]]*[$]{\.CURDIR}/\([^[:space:]]*\).*|\1|p' "${work}/mk" | head -n 1)
             if [ -n "${target}" ]; then
                 master=$(normalize_path "${origin}/${target}") || fail "${mk}: MASTERDIR leaves the ports tree"
                 echo "${master}" >>"${work}/pdirs"
