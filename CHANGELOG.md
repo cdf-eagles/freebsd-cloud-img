@@ -1,5 +1,8 @@
 # Changelog
 
+- 2027-01-02
+  - Every pull request is scanned with open-source tools: Opengrep for source code, OSV-Scanner for dependencies, and Trivy for Dockerfiles. They need no account, so no test limit can stop them. `CONTRIBUTING.md` links to what fails and how to accept a finding. Found internally from backlog item 933.
+  - The Snyk job runs weekly and by hand, no longer on every pull request and push. An issue opens when the weekly Snyk job or security scan fails. Found internally from backlog item 933.
 - 2026-12-30
   - The workflow files are checked by arbitre v3.2.0, a maintained fork of actionlint, instead of actionlint, because actionlint has had no commit since April 2026. The checks stay the same, plus about 15 that only arbitre has. arbitre knows the Ubuntu 26.04 runner labels, so `.github/actionlint.yaml` is removed. Until 2027-01-03, the job's hooks step accepts Python packages uploaded before 2026-12-27, because this release is less than seven days old. Found internally from backlog item 345.
 - 2026-12-26

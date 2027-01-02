@@ -118,8 +118,14 @@ jobs:
                   fi
                   pre-commit run --all-files --show-diff-on-failure
 
+    security-scan:
+        name: Security scan
+        uses: cdf-eagles/.github/.github/workflows/security-scan.yaml@e9b14aa93bb4f5b1a0300f96c3b2fccc6f25c76d  # v1.2.0
+
+    # Weekly and by hand only: the security scan above covers pull requests.
     snyk:
         name: Snyk
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         runs-on: ubuntu-26.04
         timeout-minutes: 15
 
@@ -153,9 +159,7 @@ jobs:
                   "${RUNNER_TEMP}/snyk" --version
 
             # Fails on any high or critical issue in the CI tool pins, on a scan
-            # error, and when ci/requirements.txt is missing, so the required
-            # check fails closed. Dependabot pull requests read SNYK_TOKEN from
-            # the Dependabot secrets.
+            # error, and when ci/requirements.txt or SNYK_TOKEN is missing.
             - name: Fail on high or critical dependency issues
               env:
                   SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
@@ -169,10 +173,20 @@ jobs:
                   "${RUNNER_TEMP}/snyk" test --file=ci/requirements.txt --package-manager=pip \
                       --command="${RUNNER_TEMP}/venv/bin/python" --severity-threshold=high
 
+    weekly-report:
+        name: Weekly report
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        needs: [security-scan, snyk]
+        permissions:
+            issues: write
+        uses: cdf-eagles/.github/.github/workflows/weekly-report.yaml@e9b14aa93bb4f5b1a0300f96c3b2fccc6f25c76d  # v1.2.0
+        with:
+            failed: ${{ contains(needs.*.result, 'failure') }}
+
     tool-drift:
         name: Tool drift
         if: github.event_name == 'schedule'
         permissions:
             contents: read
             issues: write
-        uses: cdf-eagles/.github/.github/workflows/tool-drift.yaml@8681888d92e95143f51145cb184dcff88c044bc5  # v1.1.3
+        uses: cdf-eagles/.github/.github/workflows/tool-drift.yaml@e9b14aa93bb4f5b1a0300f96c3b2fccc6f25c76d  # v1.2.0

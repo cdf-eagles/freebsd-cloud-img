@@ -28,7 +28,9 @@ which runs on pull requests, on pushes to `main`, weekly, and on demand:
 | Job | Does |
 | --- | --- |
 | CI | gitleaks over the checked-out commit's history, then the checks above |
-| Snyk | Fails on a high or critical issue in `ci/requirements.txt`, a scan error, or a missing `SNYK_TOKEN` |
+| Security scan | Scans the source code, the dependencies, and any Dockerfiles with open-source scanners. [Security scan](https://github.com/cdf-eagles/.github/blob/main/docs/security-scan.md) says what fails and how to accept a finding |
+| Snyk | Weekly and by hand; fails on a high or critical issue in `ci/requirements.txt`, a scan error, or a missing `SNYK_TOKEN` |
+| Weekly report | Weekly; opens an issue when the security scan or Snyk fails |
 | Tool drift | Weekly; opens an issue when Python, gitleaks, or the Snyk command-line tool is behind its latest release |
 
 ### Tool versions
@@ -53,6 +55,5 @@ release is seven days old.
 
 ### Secrets
 
-`SNYK_TOKEN` must be both an Actions and a Dependabot secret, because
-Dependabot's pull requests cannot read Actions secrets.
+`SNYK_TOKEN` is an Actions secret.
 [Publishing](docs/publishing.md#settings) lists the others.
